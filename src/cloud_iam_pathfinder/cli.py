@@ -13,9 +13,11 @@ from rich.table import Table
 
 from cloud_iam_pathfinder.ai import GeminiIAMAnalyst, remediate_with_verification
 from cloud_iam_pathfinder.analyzer import analyze_static_misconfigurations
+from cloud_iam_pathfinder.compliance import evaluate_compliance, exceeds_fail_threshold
 from cloud_iam_pathfinder.graph import analyze_attack_paths, render_mermaid
 from cloud_iam_pathfinder.models import Severity
 from cloud_iam_pathfinder.parser import load_environment
+from cloud_iam_pathfinder.reporting import export_html, export_markdown, export_sarif
 
 app = typer.Typer(
     name="cloud-iam-pathfinder",
@@ -182,6 +184,52 @@ def remediate(
     if out:
         out.write_text(policy_json + "\n", encoding="utf-8")
         console.print(f"[cyan]Saved least-privilege policy to {out}[/cyan]")
+
+
+@app.command()
+def audit(
+    target: Path = typer.Argument(..., help="Path to IAM JSON, Terraform .tf file, or directory."),
+    fmt: str = typer.Option("md", "--format", "-f", help="Report format: md, sarif, html, or json."),
+    out: Optional[Path] = typer.Option(None, "--out", "-o", help="Output file path (prints to stdout if omitted)."),
+    fail_on: str = typer.Option("none", "--fail-on", help="Fail with exit code 2 if severity >= threshold (critical|high|medium|low|none)."),
+) -> None:
+    """Run full compliance & attack-path audit and export SARIF, Markdown, HTML, or JSON."""
+    env = load_environment(target)
+    findings = analyze_static_misconfigurations(env)
+    graph_report = analyze_attack_paths(env)
+    compliance = evaluate_compliance(findings, graph_report)
+
+    fmt_lower = fmt.lower().strip()
+    if fmt_lower == "sarif":
+        rendered = json.dumps(export_sarif(env, compliance, graph_report), indent=2)
+    elif fmt_lower in ("md", "markdown"):
+        rendered = export_markdown(env, compliance, graph_report)
+    elif fmt_lower == "html":
+        rendered = export_html(env, compliance, graph_report)
+    elif fmt_lower == "json":
+        rendered = json.dumps(
+            {
+                "compliance": compliance.model_dump(mode="json"),
+                "attack_graph": graph_report.model_dump(mode="json"),
+            },
+            indent=2,
+        )
+    else:
+        console.print(f"[red]Unsupported format '{fmt}'. Use md, sarif, html, or json.[/red]")
+        raise typer.Exit(code=1)
+
+    if out:
+        out.write_text(rendered, encoding="utf-8")
+        console.print(
+            f"[bold]Audit complete:[/bold] {compliance.total_findings} findings, "
+            f"{compliance.total_attack_paths} attack paths -> saved {fmt_lower.upper()} to {out}"
+        )
+    else:
+        typer.echo(rendered)
+
+    if exceeds_fail_threshold(findings, graph_report, fail_on):
+        console.print(f"[red]CI Gate Failed:[/red] findings/paths meet or exceed '{fail_on}'.")
+        raise typer.Exit(code=2)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,22 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test-and-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Set up Python and dependencies
+        run: uv sync
+      - name: Run unit test suite
+        run: uv run pytest -v
+      - name: Run SARIF audit smoke test
+        run: |
+          uv run cloud-iam-pathfinder audit examples/vulnerable_env.json --format sarif --out audit.sarif --fail-on none
+          test -s audit.sarif
