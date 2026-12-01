@@ -1,0 +1,167 @@
+{
+  "account_id": "111122223333",
+  "policies": [
+    {
+      "name": "AssumeDeployerPolicy",
+      "arn": "arn:aws:iam::111122223333:policy/AssumeDeployerPolicy",
+      "document": {
+        "Version": "2012-10-17",
+        "Statement": [
+          {
+            "Sid": "AllowAssumeDeployer",
+            "Effect": "Allow",
+            "Action": ["sts:AssumeRole", "s3:ListAllMyBuckets"],
+            "Resource": "*"
+          }
+        ]
+      }
+    },
+    {
+      "name": "CILambdaBuilderPolicy",
+      "arn": "arn:aws:iam::111122223333:policy/CILambdaBuilderPolicy",
+      "document": {
+        "Version": "2012-10-17",
+        "Statement": [
+          {
+            "Sid": "BroadComputeAndPassRole",
+            "Effect": "Allow",
+            "Action": [
+              "iam:PassRole",
+              "lambda:CreateFunction",
+              "lambda:InvokeFunction",
+              "s3:GetObject"
+            ],
+            "Resource": "*"
+          }
+        ]
+      }
+    },
+    {
+      "name": "SupportNotActionPolicy",
+      "arn": "arn:aws:iam::111122223333:policy/SupportNotActionPolicy",
+      "document": {
+        "Version": "2012-10-17",
+        "Statement": [
+          {
+            "Sid": "AllowEverythingExceptBilling",
+            "Effect": "Allow",
+            "NotAction": ["aws-portal:*"],
+            "Resource": "*"
+          }
+        ]
+      }
+    },
+    {
+      "name": "AdministratorAccess",
+      "arn": "arn:aws:iam::aws:policy/AdministratorAccess",
+      "document": {
+        "Version": "2012-10-17",
+        "Statement": [
+          {
+            "Sid": "FullAdmin",
+            "Effect": "Allow",
+            "Action": "*",
+            "Resource": "*"
+          }
+        ]
+      }
+    }
+  ],
+  "users": [
+    {
+      "name": "dev-contractor",
+      "attached_policies": ["AssumeDeployerPolicy"],
+      "tags": {"team": "platform-contractor"}
+    },
+    {
+      "name": "support-analyst",
+      "attached_policies": ["SupportNotActionPolicy"],
+      "inline_policies": [
+        {
+          "name": "SelfServicePolicyEdit",
+          "document": {
+            "Version": "2012-10-17",
+            "Statement": [
+              {
+                "Sid": "PolicyVersionPrivEsc",
+                "Effect": "Allow",
+                "Action": ["iam:CreatePolicyVersion", "iam:SetDefaultPolicyVersion"],
+                "Resource": "*"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "readonly-auditor",
+      "inline_policies": [
+        {
+          "name": "ScopedReadOnly",
+          "document": {
+            "Version": "2012-10-17",
+            "Statement": [
+              {
+                "Sid": "ReadOnlyAuditLogs",
+                "Effect": "Allow",
+                "Action": ["s3:GetObject"],
+                "Resource": ["arn:aws:s3:::audit-logs-immutable/*"]
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "roles": [
+    {
+      "name": "ci-deployer-role",
+      "attached_policies": ["CILambdaBuilderPolicy"],
+      "trust_policy": {
+        "Version": "2012-10-17",
+        "Statement": [
+          {
+            "Sid": "BroadAccountTrust",
+            "Effect": "Allow",
+            "Principal": {
+              "AWS": "arn:aws:iam::111122223333:root"
+            },
+            "Action": "sts:AssumeRole"
+          }
+        ]
+      }
+    },
+    {
+      "name": "prod-admin-role",
+      "is_admin_target": true,
+      "attached_policies": ["AdministratorAccess"],
+      "trust_policy": {
+        "Version": "2012-10-17",
+        "Statement": [
+          {
+            "Sid": "AllowLambdaService",
+            "Effect": "Allow",
+            "Principal": {
+              "Service": "lambda.amazonaws.com"
+            },
+            "Action": "sts:AssumeRole"
+          }
+        ]
+      }
+    }
+  ],
+  "resources": [
+    {
+      "name": "customer-pii-bucket",
+      "resource_type": "s3",
+      "arn": "arn:aws:s3:::acme-customer-pii",
+      "sensitivity": "critical"
+    },
+    {
+      "name": "prod-master-kms",
+      "resource_type": "kms",
+      "arn": "arn:aws:kms:us-east-1:111122223333:key/9999aaaa-bbbb-cccc",
+      "sensitivity": "critical"
+    }
+  ]
+}
