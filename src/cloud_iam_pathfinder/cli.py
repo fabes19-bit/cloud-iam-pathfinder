@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Optional
 import typer
 from rich.console import Console
 from rich.table import Table
 
 from cloud_iam_pathfinder.analyzer import analyze_static_misconfigurations
+from cloud_iam_pathfinder.graph import analyze_attack_paths, render_mermaid
 from cloud_iam_pathfinder.models import Severity
 from cloud_iam_pathfinder.parser import load_environment
 
@@ -68,6 +70,49 @@ def scan(
             f"{f.title}\n[dim]{f.evidence}[/dim]",
         )
     console.print(table)
+
+
+@app.command()
+def graph(
+    target: Path = typer.Argument(..., help="Path to IAM JSON, Terraform .tf file, or directory."),
+    source: Optional[str] = typer.Option(None, "--source", "-s", help="Filter attack paths starting from this principal."),
+    mermaid_out: Optional[Path] = typer.Option(None, "--mermaid", "-m", help="Optional path to save Mermaid attack-path diagram."),
+) -> None:
+    """Build the IAM privilege-escalation graph and discover multi-hop attack paths."""
+    env = load_environment(target)
+    report = analyze_attack_paths(env, source_principal=source)
+
+    console.print(
+        f"[bold]Graph built:[/bold] {len(report.nodes)} nodes, {len(report.edges)} edges, "
+        f"[red]{len(report.paths)} attack path(s)[/red] discovered."
+    )
+
+    if report.paths:
+        table = Table(title="Privilege-Escalation Attack Paths", show_lines=True)
+        table.add_column("Risk", justify="right", style="bold")
+        table.add_column("Severity")
+        table.add_column("Hops", justify="right")
+        table.add_column("Attack Path")
+        table.add_column("Techniques & MITRE")
+
+        for p in report.paths:
+            sev_style = _SEV_STYLE[p.severity]
+            techs = " -> ".join(f"{e.technique_id} ({e.mitre_id})" for e in p.edges)
+            table.add_row(
+                str(p.risk_score),
+                f"[{sev_style}]{p.severity.value.upper()}[/{sev_style}]",
+                str(p.hop_count),
+                p.summary,
+                techs,
+            )
+        console.print(table)
+    else:
+        console.print("[green]No privilege-escalation paths discovered.[/green]")
+
+    if mermaid_out:
+        mermaid_text = render_mermaid(report)
+        mermaid_out.write_text(mermaid_text, encoding="utf-8")
+        console.print(f"[cyan]Saved Mermaid attack graph to {mermaid_out}[/cyan]")
 
 
 if __name__ == "__main__":
